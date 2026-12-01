@@ -392,4 +392,173 @@ button.small {
   padding: 0 28px 28px;
   color: var(--muted);
   font-size: 12px;
+  line-height: 1.7;
+}
+
+/* ---------- 试摆模式 ---------- */
+
+.trial-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--frame);
+  border-radius: 10px;
+  background: var(--frame-soft);
+}
+
+.trial-bar button {
+  padding: 7px 14px;
+  font-size: 13px;
+}
+
+.trial-bar button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: none;
+}
+
+.trial-status {
+  font-size: 13px;
+  color: var(--frame);
+  line-height: 1.5;
+  flex: 1 1 260px;
+}
+
+.trial-notice {
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  border: 1px solid transparent;
+}
+
+.trial-notice[hidden] {
+  display: none;
+}
+
+.trial-notice.block {
+  background: var(--bad-bg);
+  border-color: var(--bad);
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.trial-notice.ok {
+  background: var(--ok-bg);
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+input[type='number']:disabled {
+  background: #efe9dd;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.cell.piece-cell {
+  cursor: pointer;
+}
+
+.cell.piece-cell:hover {
+  border-color: var(--frame);
+  box-shadow: inset 0 0 0 2px rgba(47, 109, 143, 0.35);
+}
+
+.cell.selected {
+  border-color: var(--frame);
+  box-shadow:
+    0 0 0 3px rgba(47, 109, 143, 0.55),
+    0 4px 14px rgba(47, 109, 143, 0.25);
+  z-index: 5;
+}
+
+.cell.blocked-endpoint {
+  border-color: var(--bad);
+  box-shadow: 0 0 0 2px rgba(182, 54, 44, 0.5);
+}
+
+/* 布片朝向徽标：箭头随布片转向旋转，角度文字标出朝向 */
+.orient-badge {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 253, 247, 0.92);
+  border: 1px solid var(--line);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.orient-arrow {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--frame);
+  transform-origin: center;
+  transition: transform 160ms ease;
+}
+
+.orient-deg {
+  min-width: 26px;
+  text-align: center;
+}
+
+.board.trial-mode .cell-label {
+  color: var(--frame);
+}
+
+/* 被压线缝拦住的缝：红色加粗脉冲 + “拦”字徽标 */
+.seam-line.blocked {
+  stroke: var(--bad);
+  stroke-width: 4;
+  stroke-dasharray: none;
+  animation: blocked-pulse 0.9s ease-in-out infinite;
+}
+
+.block-mark-circle {
+  fill: var(--bad);
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+
+.block-mark-text {
+  fill: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.block-mark {
+  animation: blocked-pop 0.18s ease-out;
+}
+
+@keyframes blocked-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes blocked-pop {
+  from {
+    transform: scale(0.4);
+  }
+  to {
+    transform: scale(1);
+  }
 }

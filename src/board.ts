@@ -1,9 +1,26 @@
 import type { SolverResult, CornerResult } from './solver';
-import { buildSeams, seamGeometry, type AppState } from './model';
+import { buildSeams, seamGeometry, buildOccupant, buildSeamViews, type AppState } from './model';
+
+export interface BoardUiState {
+  /** 试摆模式：布片可点选（对调），单元格显示试摆交互样式。 */
+  trial: boolean;
+  /** 当前选中的布片编号（pieceId）。 */
+  selectedPieceId: number | null;
+  /** 需要高亮指出的拦阻缝网格 id 列表。 */
+  blockedSeamIds: readonly number[];
+}
+
+export const DEFAULT_BOARD_UI: BoardUiState = {
+  trial: false,
+  selectedPieceId: null,
+  blockedSeamIds: [],
+};
 
 export interface BoardCallbacks {
   onFrameDrag: (r0: number, c0: number, r1: number, c1: number) => void;
   onSeamClick: (seamId: number) => void;
+  /** 试摆模式下点击某片布（用于选中/再点另一片对调）。 */
+  onPieceTap?: (pieceId: number, cell: number) => void;
 }
 
 const CELL = 128; // 每格像素
@@ -14,37 +31,76 @@ export function renderBoard(
   state: AppState,
   result: SolverResult,
   callbacks: BoardCallbacks,
+  ui: BoardUiState = DEFAULT_BOARD_UI,
 ): void {
   const { rows, cols } = state;
   const width = cols * CELL + PAD * 2;
   const height = rows * CELL + PAD * 2;
+  const occupant = buildOccupant(state);
+  const blockedSet = new Set(ui.blockedSeamIds);
+  // 已压线缝以布边对登记为准（试摆转向/对调后仍能正确标出）。
+  const pressedSet = new Set(buildSeamViews(state).filter((v) => v.pressed).map((v) => v.id));
 
   mount.innerHTML = '';
   const board = document.createElement('div');
-  board.className = 'board';
+  board.className = `board${ui.trial ? ' trial-mode' : ''}`;
   board.style.width = `${width}px`;
   board.style.height = `${height}px`;
 
-  // ---- 布片单元格 ----
+  // 被拦阻缝连着的格位也加红框，便于师傅定位。
+  const blockedCells = new Set<number>();
+  for (const s of buildSeams(rows, cols)) {
+    if (blockedSet.has(s.id)) {
+      blockedCells.add(s.a);
+      blockedCells.add(s.b);
+    }
+  }
+
+  // ---- 布片单元格（编号与朝向跟随当前占据该格的布片） ----
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const idx = r * cols + c;
+      const pieceId = occupant[idx] ?? idx;
+      const rot = state.pieceRot[pieceId] ?? 0;
       const inFrame =
         state.frame !== null &&
         r >= state.frame.r0 &&
         r <= state.frame.r1 &&
         c >= state.frame.c0 &&
         c <= state.frame.c1;
+      const selected = ui.selectedPieceId === pieceId;
       const cell = document.createElement('div');
-      cell.className = `cell ${inFrame ? 'in-frame' : ''}`;
+      cell.className = [
+        'cell',
+        inFrame ? 'in-frame' : '',
+        ui.trial ? 'piece-cell' : '',
+        selected ? 'selected' : '',
+        blockedCells.has(idx) ? 'blocked-endpoint' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
       cell.style.left = `${PAD + c * CELL}px`;
       cell.style.top = `${PAD + r * CELL}px`;
       cell.style.width = `${CELL}px`;
       cell.style.height = `${CELL}px`;
       cell.dataset.row = String(r);
       cell.dataset.col = String(c);
-      cell.innerHTML = `<span class="cell-label">片 ${idx + 1}</span>
-        <span class="cell-base">原 ${state.baseLayers[idx]} 层</span>`;
+      cell.dataset.cell = String(idx);
+      cell.dataset.pieceId = String(pieceId);
+      if (ui.trial) cell.setAttribute('role', 'button');
+      cell.setAttribute(
+        'aria-label',
+        `布片 ${pieceId + 1}，当前朝向顺时针 ${rot * 90} 度，原层数 ${state.baseLayers[pieceId] ?? 0}`,
+      );
+      cell.innerHTML = `<span class="cell-label">片 ${pieceId + 1}</span>
+        <span class="orient-badge" title="布片 ${pieceId + 1} 的朝向：顺时针 ${rot * 90}°（箭头指向布片原上边）">
+          <span class="orient-arrow" style="transform: rotate(${rot * 90}deg)">↑</span>
+          <span class="orient-deg">${rot * 90}°</span>
+        </span>
+        <span class="cell-base">原 ${state.baseLayers[pieceId] ?? 0} 层</span>`;
+      cell.addEventListener('click', () => {
+        if (ui.trial) callbacks.onPieceTap?.(pieceId, idx);
+      });
       board.appendChild(cell);
     }
   }
@@ -122,15 +178,17 @@ export function renderBoard(
     const y1 = geo.horizontal ? y : y;
     const x2 = geo.horizontal ? x + CELL : x;
     const y2 = geo.horizontal ? y : y + CELL;
+    const fixed = pressedSet.has(seam.id);
+    const blocked = blockedSet.has(seam.id);
 
     const line = document.createElementNS(svgNS, 'line');
     line.setAttribute('x1', String(x1));
     line.setAttribute('y1', String(y1));
     line.setAttribute('x2', String(x2));
     line.setAttribute('y2', String(y2));
-    const fixed = (state.seamFixed[seam.id] ?? null) !== null;
     line.classList.add('seam-line');
     if (fixed) line.classList.add('fixed');
+    if (blocked) line.classList.add('blocked');
     svg.appendChild(line);
 
     // 熨向箭头：缝份倒向哪片，箭头就指向那片一侧
@@ -158,6 +216,27 @@ export function renderBoard(
       svg.appendChild(arrow);
     }
 
+    // 拦阻标记：红底“拦”字徽标，压在缝中点
+    if (blocked) {
+      const cx = (x1 + x2) / 2;
+      const cy = (y1 + y2) / 2;
+      const mark = document.createElementNS(svgNS, 'g');
+      mark.classList.add('block-mark');
+      const circle = document.createElementNS(svgNS, 'circle');
+      circle.setAttribute('cx', String(cx));
+      circle.setAttribute('cy', String(cy));
+      circle.setAttribute('r', '11');
+      circle.classList.add('block-mark-circle');
+      const text = document.createElementNS(svgNS, 'text');
+      text.setAttribute('x', String(cx));
+      text.setAttribute('y', String(cy + 0.5));
+      text.classList.add('block-mark-text');
+      text.textContent = '拦';
+      mark.appendChild(circle);
+      mark.appendChild(text);
+      svg.appendChild(mark);
+    }
+
     // 点击热区
     const hit = document.createElementNS(svgNS, 'line');
     hit.setAttribute('x1', String(x1));
@@ -165,6 +244,7 @@ export function renderBoard(
     hit.setAttribute('x2', String(x2));
     hit.setAttribute('y2', String(y2));
     hit.classList.add('seam-hit');
+    hit.setAttribute('data-seam-id', String(seam.id));
     hit.addEventListener('click', () => callbacks.onSeamClick(seam.id));
     svg.appendChild(hit);
   }
@@ -182,13 +262,13 @@ export function renderBoard(
       r: Number(cellEl.dataset.row),
       c: Number(cellEl.dataset.col),
     };
-    board.setPointerCapture(e.pointerId);
+    board.setPointerCapture?.(e.pointerId);
     e.preventDefault();
   });
 
   board.addEventListener('pointermove', (e) => {
     if (!dragStart) return;
-    const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+    const el = document.elementFromPoint?.(e.clientX, e.clientY) as HTMLElement | null;
     const cellEl = el?.closest('.cell') as HTMLElement | null;
     if (!cellEl) return;
     const r = Number(cellEl.dataset.row);
